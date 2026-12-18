@@ -1,0 +1,27 @@
+services:
+  h2cache:
+    image: approval-slip-offline:latest
+    container_name: approval-h2cache
+    restart: unless-stopped
+    entrypoint: ["/app/entrypoint-sync.sh"]
+    environment:
+      B_HOST: "<B网卡2的IP>"
+      SYNC_INTERVAL: "900"
+      CURRENT_YEAR: "2026"
+    volumes:
+      - ./data:/app/data
+    expose:
+      - "9093"
+
+  query:
+    image: approval-slip-offline:latest
+    container_name: approval-query
+    restart: unless-stopped
+    depends_on:
+      - h2cache
+    ports:
+      - "8081:8080"
+    environment:
+      SLIP_DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data

@@ -1,0 +1,10 @@
+{
+  "port" : 8080,
+  "webPort" : 8080,
+  "activeDatabase" : "tcp://sa@h2cache:9093/./doc-2026",
+  "databases" : [
+    "/app/data/doc-2024",
+    "/app/data/doc-2025",
+    "tcp://sa@h2cache:9093/./doc-2026"
+  ]
+}

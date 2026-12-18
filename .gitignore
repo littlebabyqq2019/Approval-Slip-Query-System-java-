@@ -62,3 +62,19 @@ Aspose.Words/
 *.jar
 模板.docx
 文件批办单.html
+
+# ===== Java 服务端 Docker 离线镜像所需文件（覆盖上面的全局忽略规则） =====
+!java-server/
+!java-server/dist/
+!java-server/dist/lib/
+!java-server/dist/lib/*.jar
+!java-server/dist/approval-slip-server.jar
+!java-server/dist/data/
+!java-server/dist/data/模板.docx
+!java-server/dist/data/文件批办单.html
+!java-server/data/
+!java-server/data/1.lic
+!docker/
+!docker/**/
+!docker/**/*.jar
+!docker/**/*.class

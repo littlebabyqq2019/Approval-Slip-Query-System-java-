@@ -1,0 +1,48 @@
+name: Build Offline Docker Image (C computer)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'docker-*'
+
+jobs:
+  build-image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image for x86_64 (linux/amd64)
+        run: |
+          docker buildx build --platform linux/amd64 --load \
+            -t approval-slip-offline:latest -f docker/Dockerfile .
+
+      - name: Package image + deploy files
+        run: |
+          mkdir -p out/deploy
+          docker save approval-slip-offline:latest | gzip -1 > out/approval-slip-offline-amd64.tar.gz
+          sha256sum out/approval-slip-offline-amd64.tar.gz > out/SHA256SUMS
+          cp -r docker/deploy/. out/deploy/
+          (cd out && zip -r ../approval-slip-offline-amd64.zip .)
+          ls -lh approval-slip-offline-amd64.zip out/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: approval-slip-offline-amd64
+          path: approval-slip-offline-amd64.zip
+          retention-days: 90
+
+      - name: Attach to Release (tag docker-*)
+        if: startsWith(github.ref, 'refs/tags/docker-')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: approval-slip-offline-amd64.zip
+          generate_release_notes: true

@@ -1,0 +1,227 @@
+import org.h2.tools.RunScript;
+import org.h2.tools.Script;
+
+import java.io.File;
+import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.*;
+import java.util.*;
+
+/**
+ * 把 A 电脑的 H2 数据库通过 B 的 9092 转发，定期完整同步到 C 本地缓存。
+ * A/B 关机时同步失败，C 保留上一次缓存继续读取。
+ *
+ * 运行方式：见 执行缓存同步.bat
+ */
+public class H2CacheSync {
+    private static Properties cfg;
+    private static PrintWriter log;
+
+    private static final List<String> PREFERRED_ORDER = Arrays.asList(
+            "hibernate_sequence",
+            "dispatch_number_category",
+            "file_document",
+            "dispatch_document",
+            "dispatch_change_log"
+    );
+
+    public static void main(String[] args) {
+        cfg = new Properties();
+        try (java.io.Reader r = Files.newBufferedReader(
+                new File("sync-config.properties").toPath(), StandardCharsets.UTF_8)) {
+            cfg.load(r);
+        } catch (Exception e) {
+            System.err.println("读取 sync-config.properties 失败: " + e);
+            return;
+        }
+        try {
+            log = new PrintWriter(new java.io.OutputStreamWriter(
+                    new java.io.FileOutputStream("sync.log", true), StandardCharsets.UTF_8), true);
+        } catch (Exception e) {
+            log = new PrintWriter(System.out, true);
+        }
+
+        String host = cfg.getProperty("remote.host", "127.0.0.1").trim();
+        String port = cfg.getProperty("remote.port", "9092").trim();
+        String ruser = cfg.getProperty("remote.user", "sa").trim();
+        String rpwd = cfg.getProperty("remote.password", "");
+        String localPrefix = cfg.getProperty("local.url.prefix", "jdbc:h2:tcp://localhost:9092/./").trim();
+        String luser = cfg.getProperty("local.user", "sa").trim();
+        String lpwd = cfg.getProperty("local.password", "");
+        List<String> years = new ArrayList<>();
+        for (String y : cfg.getProperty("years", "2024,2025,2026").split(",")) {
+            if (!y.trim().isEmpty()) years.add(y.trim());
+        }
+
+        info("========== 同步开始 ==========");
+        for (String year : years) {
+            String remoteUrl = "jdbc:h2:tcp://" + host + ":" + port + "/./doc-" + year;
+            String localUrl = localPrefix + "doc-" + year;
+            try {
+                syncOneYear(remoteUrl, localUrl, ruser, rpwd, luser, lpwd);
+            } catch (SQLException e) {
+                warn("年度 " + year + " 同步失败（A 或 B 可能未开机）：" + e.getMessage());
+            }
+        }
+        info("========== 同步结束 ==========");
+        log.close();
+    }
+
+    private static void syncOneYear(String remoteUrl, String localUrl,
+                                    String ruser, String rpwd,
+                                    String luser, String lpwd) throws SQLException {
+        try (Connection rc = DriverManager.getConnection(remoteUrl, ruser, rpwd);
+             Connection lc = DriverManager.getConnection(localUrl, luser, lpwd)) {
+
+            List<String> tables = baseTables(rc);
+            if (!hasAnyTable(lc)) {
+                info("本地缓存为空，初始化表结构 ...");
+                initSchema(remoteUrl, ruser, rpwd, localUrl, luser, lpwd);
+            }
+
+            // 先读远端所有表（避免边读边改本地影响一致性）
+            Map<String, TableData> snapshots = new LinkedHashMap<>();
+            for (String t : tables) snapshots.put(t, readTable(rc, t));
+
+            lc.setAutoCommit(false);
+            try {
+                // 按外键安全顺序：先删子表，再删父表；插入反向
+                for (int i = tables.size() - 1; i >= 0; i--) {
+                    try (Statement st = lc.createStatement()) {
+                        st.execute("DELETE FROM " + tables.get(i));
+                    }
+                }
+                for (String t : tables) {
+                    replaceRows(lc, t, snapshots.get(t));
+                }
+                lc.commit();
+                info("同步完成：" + remoteUrl + "  表数=" + tables.size());
+            } catch (SQLException e) {
+                lc.rollback();
+                throw e;
+            } finally {
+                lc.setAutoCommit(true);
+            }
+        }
+    }
+
+    private static List<String> baseTables(Connection c) throws SQLException {
+        List<String> list = new ArrayList<>();
+        try (Statement st = c.createStatement();
+             ResultSet rs = st.executeQuery(
+                     "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES " +
+                     "WHERE TABLE_SCHEMA='PUBLIC' AND TABLE_TYPE='TABLE'")) {
+            while (rs.next()) list.add(rs.getString(1).toUpperCase(Locale.ROOT));
+        }
+        list.sort((a, b) -> {
+            int ia = PREFERRED_ORDER.indexOf(a), ib = PREFERRED_ORDER.indexOf(b);
+            if (ia < 0) ia = 999;
+            if (ib < 0) ib = 999;
+            if (ia != ib) return Integer.compare(ia, ib);
+            return a.compareTo(b);
+        });
+        return list;
+    }
+
+    private static boolean hasAnyTable(Connection c) throws SQLException {
+        try (Statement st = c.createStatement();
+             ResultSet rs = st.executeQuery(
+                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES " +
+                     "WHERE TABLE_SCHEMA='PUBLIC' AND TABLE_TYPE='TABLE'")) {
+            rs.next();
+            return rs.getInt(1) > 0;
+        }
+    }
+
+    private static void initSchema(String remoteUrl, String ruser, String rpwd,
+                                   String localUrl, String luser, String lpwd) throws SQLException {
+        Path tmp = null;
+        try {
+            tmp = Files.createTempFile("h2schema", ".sql");
+            Script.process(remoteUrl, ruser, rpwd, tmp.toString(), "NODATA", "");
+            RunScript.execute(localUrl, luser, lpwd, tmp.toString(),
+                    StandardCharsets.UTF_8, false);
+        } catch (SQLException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new SQLException("初始化表结构失败: " + e.getMessage(), e);
+        } finally {
+            if (tmp != null) {
+                try { Files.deleteIfExists(tmp); } catch (Exception ignored) { }
+            }
+        }
+    }
+
+    private static TableData readTable(Connection c, String table) throws SQLException {
+        TableData td = new TableData();
+        try (Statement st = c.createStatement();
+             ResultSet rs = st.executeQuery("SELECT * FROM " + table)) {
+            ResultSetMetaData md = rs.getMetaData();
+            int n = md.getColumnCount();
+            for (int i = 1; i <= n; i++) td.cols.add(md.getColumnLabel(i).toUpperCase(Locale.ROOT));
+            while (rs.next()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                for (int i = 1; i <= n; i++) {
+                    int type = md.getColumnType(i);
+                    Object v;
+                    if (type == Types.CLOB || type == Types.NCLOB || type == Types.LONGVARCHAR) {
+                        v = rs.getString(i);
+                    } else if (type == Types.BLOB || type == Types.BINARY
+                            || type == Types.VARBINARY || type == Types.LONGVARBINARY) {
+                        v = rs.getBytes(i);
+                    } else {
+                        v = rs.getObject(i);
+                    }
+                    row.put(td.cols.get(i - 1), v);
+                }
+                td.rows.add(row);
+            }
+        }
+        return td;
+    }
+
+    private static void replaceRows(Connection lc, String table, TableData data) throws SQLException {
+        if (data.cols.isEmpty()) return;
+        StringBuilder sb = new StringBuilder("INSERT INTO ").append(table).append(" (");
+        for (int i = 0; i < data.cols.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append(data.cols.get(i));
+        }
+        sb.append(") VALUES (");
+        for (int i = 0; i < data.cols.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append("?");
+        }
+        sb.append(")");
+        try (PreparedStatement ps = lc.prepareStatement(sb.toString())) {
+            int count = 0;
+            for (Map<String, Object> row : data.rows) {
+                int idx = 1;
+                for (String col : data.cols) ps.setObject(idx++, row.get(col));
+                ps.addBatch();
+                if (++count % 500 == 0) ps.executeBatch();
+            }
+            ps.executeBatch();
+        }
+        info("  表 " + table + " 写入 " + data.rows.size() + " 行");
+    }
+
+    private static void info(String msg) {
+        String line = "[" + new java.util.Date() + "] " + msg;
+        System.out.println(line);
+        log.println(line);
+    }
+
+    private static void warn(String msg) {
+        String line = "[" + new java.util.Date() + "] [警告] " + msg;
+        System.out.println(line);
+        log.println(line);
+    }
+
+    private static class TableData {
+        final List<String> cols = new ArrayList<>();
+        final List<Map<String, Object>> rows = new ArrayList<>();
+    }
+}
