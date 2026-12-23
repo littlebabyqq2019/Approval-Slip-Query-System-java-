@@ -4,7 +4,16 @@ ENV LANG=C.UTF-8
 ENV TZ=Asia/Shanghai
 ENV JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8 -Djava.awt.headless=true"
 
-RUN mkdir -p /app/dist/lib /app/sync-classes
+# 安装 fontconfig 并加载公文字体，保证 Aspose.Words 导出 PDF 与 Java AWT 水印能正确渲染汉字
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fontconfig \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /usr/share/fonts/truetype/gongwen /app/dist/lib /app/sync-classes
+COPY docker/fonts/ /usr/share/fonts/truetype/gongwen/
+COPY docker/fonts.conf /etc/fonts/conf.d/99-gongwen.conf
+RUN fc-cache -f
+
 WORKDIR /app/dist
 
 # 查询系统本体与依赖

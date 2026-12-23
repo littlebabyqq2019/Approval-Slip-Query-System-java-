@@ -7,3 +7,5 @@ Dockerfile text eol=lf
 *.md text eol=lf
 *.class binary
 *.jar binary
+*.ttf binary
+*.ttc binary
