@@ -1,11 +1,7 @@
-import org.h2.tools.RunScript;
-import org.h2.tools.Script;
-
 import java.io.File;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
 
@@ -76,10 +72,7 @@ public class H2CacheSync {
              Connection lc = DriverManager.getConnection(localUrl, luser, lpwd)) {
 
             List<String> tables = baseTables(rc);
-            if (!hasAnyTable(lc)) {
-                info("本地缓存为空，初始化表结构 ...");
-                initSchema(remoteUrl, ruser, rpwd, localUrl, luser, lpwd);
-            }
+            ensureLocalSchema(rc, lc, tables);
 
             // 先读远端所有表（避免边读边改本地影响一致性）
             Map<String, TableData> snapshots = new LinkedHashMap<>();
@@ -125,33 +118,55 @@ public class H2CacheSync {
         return list;
     }
 
-    private static boolean hasAnyTable(Connection c) throws SQLException {
-        try (Statement st = c.createStatement();
-             ResultSet rs = st.executeQuery(
-                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES " +
-                     "WHERE TABLE_SCHEMA='PUBLIC' AND TABLE_TYPE='TABLE'")) {
+    /** 按远端表结构在本地建表（CREATE TABLE IF NOT EXISTS），不依赖跨机临时文件。 */
+    private static void ensureLocalSchema(Connection rc, Connection lc,
+                                          List<String> tables) throws SQLException {
+        for (String table : tables) {
+            if (tableExists(lc, table)) continue;
+            StringBuilder ddl = new StringBuilder("CREATE TABLE IF NOT EXISTS ")
+                    .append(table).append(" (");
+            try (Statement st = rc.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT * FROM " + table + " WHERE 1=0")) {
+                ResultSetMetaData md = rs.getMetaData();
+                for (int i = 1; i <= md.getColumnCount(); i++) {
+                    if (i > 1) ddl.append(", ");
+                    ddl.append(md.getColumnLabel(i)).append(" ").append(sqlType(md, i));
+                    if (md.isNullable(i) == ResultSetMetaData.columnNoNulls) {
+                        ddl.append(" NOT NULL");
+                    }
+                }
+            }
+            ddl.append(")");
+            try (Statement st = lc.createStatement()) {
+                st.execute(ddl.toString());
+            }
+            info("  本地建表: " + table);
+        }
+    }
+
+    private static boolean tableExists(Connection c, String table) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES " +
+                "WHERE TABLE_SCHEMA='PUBLIC' AND TABLE_TYPE='TABLE' AND TABLE_NAME=?")) {
+            ps.setString(1, table.toUpperCase(Locale.ROOT));
+            ResultSet rs = ps.executeQuery();
             rs.next();
             return rs.getInt(1) > 0;
         }
     }
 
-    private static void initSchema(String remoteUrl, String ruser, String rpwd,
-                                   String localUrl, String luser, String lpwd) throws SQLException {
-        Path tmp = null;
-        try {
-            tmp = Files.createTempFile("h2schema", ".sql");
-            Script.process(remoteUrl, ruser, rpwd, tmp.toString(), "NODATA", "");
-            RunScript.execute(localUrl, luser, lpwd, tmp.toString(),
-                    StandardCharsets.UTF_8, false);
-        } catch (SQLException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new SQLException("初始化表结构失败: " + e.getMessage(), e);
-        } finally {
-            if (tmp != null) {
-                try { Files.deleteIfExists(tmp); } catch (Exception ignored) { }
-            }
+    private static String sqlType(ResultSetMetaData md, int i) throws SQLException {
+        String name = md.getColumnTypeName(i).toUpperCase(Locale.ROOT);
+        int precision = md.getPrecision(i);
+        int scale = md.getScale(i);
+        if (name.startsWith("CHARACTER VARYING") || name.equals("VARCHAR")
+                || name.startsWith("CHARACTER") || name.equals("CHAR")) {
+            return name + (precision > 0 ? "(" + precision + ")" : "");
         }
+        if (name.equals("DECIMAL") || name.equals("NUMERIC")) {
+            return name + (precision > 0 ? "(" + precision + "," + scale + ")" : "");
+        }
+        return name;
     }
 
     private static TableData readTable(Connection c, String table) throws SQLException {
