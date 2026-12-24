@@ -52,24 +52,37 @@ public final class DbManager {
             if (!m.find()) return;
             String path = m.group(1);
             if (path.isEmpty() || path.equals(activeDb)) return;
+            java.util.regex.Matcher ym0 = java.util.regex.Pattern
+                    .compile("doc-(\\d{4})").matcher(path);
+            if (!ym0.find()) return;
+            int year = Integer.parseInt(ym0.group(1));
+
+            // 只在出现“新年度”时自动切换，避免每轮同步把用户手动选择的往年库强行切回当年
+            Path lastYearFile = config.dataDir.resolve("sync_last_year.txt");
+            int lastYear = 0;
+            if (Files.isRegularFile(lastYearFile)) {
+                try { lastYear = Integer.parseInt(
+                        new String(Files.readAllBytes(lastYearFile), java.nio.charset.StandardCharsets.UTF_8).trim()); }
+                catch (Exception ignored) { }
+            }
+            if (year <= lastYear && lastYear > 0) return;
+
             synchronized (config) {
                 if (!config.databases.contains(path)) config.databases.add(path);
-                java.util.regex.Matcher ym = java.util.regex.Pattern
-                        .compile("doc-(\\d{4})").matcher(path);
-                if (ym.find()) {
-                    int year = Integer.parseInt(ym.group(1));
-                    String prev = config.dataDir.resolve("doc-" + (year - 1)).toString();
-                    if (Files.exists(java.nio.file.Paths.get(prev + ".mv.db"))
-                            && !config.databases.contains(prev)) {
-                        config.databases.add(prev);
-                    }
-                    final String keep = path;
-                    config.databases.removeIf(d -> d.startsWith("tcp://sa@h2cache:9093/./doc-")
-                            && !d.equals(keep));
+                String prev = config.dataDir.resolve("doc-" + (year - 1)).toString();
+                if (Files.exists(java.nio.file.Paths.get(prev + ".mv.db"))
+                        && !config.databases.contains(prev)) {
+                    config.databases.add(prev);
                 }
+                final String keep = path;
+                config.databases.removeIf(d -> d.startsWith("tcp://sa@h2cache:9093/./doc-")
+                        && !d.equals(keep));
                 config.save();
             }
-            if (select(path)) Log.info("当年同步库自动切换: " + path);
+            if (select(path)) {
+                Files.write(lastYearFile, String.valueOf(year).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                Log.info("当年同步库自动切换: " + path);
+            }
         } catch (Exception e) {
             Log.warn("应用同步切换请求失败: " + e.getMessage());
         }
@@ -101,7 +114,19 @@ public final class DbManager {
 
     /** Activate a registered database and load it synchronously (called from HTTP handler). */
     public synchronized boolean select(String dbPath) {
-        if (dbPath == null || !config.databases.contains(dbPath)) return false;
+        if (dbPath == null) return false;
+        if (!config.databases.contains(dbPath)) {
+            if (dbPath.startsWith("tcp://sa@h2cache:9093/./doc-")) {
+                synchronized (config) {
+                    config.databases.add(dbPath);
+                    config.save();
+                }
+                Log.info("自动补注册当年缓存库: " + dbPath);
+            } else {
+                Log.warn("切换失败：数据库未注册 " + dbPath);
+                return false;
+            }
+        }
         String previous = activeDb;
         activeDb = dbPath;
         try {
