@@ -129,19 +129,26 @@ public final class DbManager {
         }
         String previous = activeDb;
         activeDb = dbPath;
-        try {
-            List<ApprovalDb.Record> loaded = ApprovalDb.list(dbPath);
-            records = loaded;
-            lastRefreshMs = System.currentTimeMillis();
-            config.activeDatabase = dbPath;
-            config.save();
-            Log.info("切换数据库: " + dbPath + " (" + loaded.size() + " 条记录)");
-            return true;
-        } catch (Exception e) {
-            Log.error("加载数据库失败 " + dbPath + ": " + e.getMessage());
-            activeDb = previous;
-            return false;
+        Exception last = null;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                List<ApprovalDb.Record> loaded = ApprovalDb.list(dbPath);
+                records = loaded;
+                lastRefreshMs = System.currentTimeMillis();
+                config.activeDatabase = dbPath;
+                config.save();
+                Log.info("切换数据库: " + dbPath + " (" + loaded.size() + " 条记录)");
+                return true;
+            } catch (Exception e) {
+                last = e;
+                if (attempt == 1) {
+                    try { Thread.sleep(800); } catch (InterruptedException ignored) { }
+                }
+            }
         }
+        Log.error("加载数据库失败 " + dbPath + ": " + (last == null ? "" : last.getMessage()));
+        activeDb = previous;
+        return false;
     }
 
     /** Load the active database from config at startup (does not fail startup on error). */
