@@ -2,10 +2,57 @@
 set -euo pipefail
 
 B_HOST="${B_HOST:?请设置 B_HOST（B 电脑网卡2 的 IP）}"
-INTERVAL="${SYNC_INTERVAL:-900}"
-YEAR="${CURRENT_YEAR:-$(date +%Y)}"
+SETTINGS=/app/data/sync_settings.json
+TRIGGER=/app/data/sync_trigger
 
-cat > /app/sync-config.properties <<EOF
+json_str() {
+  grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$2" 2>/dev/null | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/'
+}
+json_int() {
+  grep -o "\"$1\"[[:space:]]*:[[:space:]]*[0-9]\+" "$2" 2>/dev/null | head -1 | grep -o '[0-9]\+$'
+}
+
+read_settings() {
+  local mode year minutes
+  mode="$(json_str yearMode "$SETTINGS")"
+  year="$(json_str year "$SETTINGS")"
+  minutes="$(json_int intervalMinutes "$SETTINGS")"
+  if [ -z "$minutes" ]; then
+    INTERVAL="${SYNC_INTERVAL:-900}"
+  else
+    if [ "$minutes" -lt 1 ]; then minutes=1; fi
+    if [ "$minutes" -gt 120 ]; then minutes=120; fi
+    INTERVAL=$((minutes * 60))
+  fi
+  if [ "$mode" = "manual" ] && [[ "$year" =~ ^[0-9]{4}$ ]]; then
+    YEAR="$year"
+  else
+    YEAR="$(date +%Y)"
+  fi
+}
+
+# 本地缓存 H2 服务：数据落到 /app/data（挂载到宿主机 data 目录）
+java -cp /app/h2-1.4.200.jar org.h2.tools.Server \
+  -tcp -tcpPort 9093 -tcpAllowOthers -ifNotExists -baseDir /app/data &
+H2_PID=$!
+trap 'kill "$H2_PID" 2>/dev/null || true' EXIT
+
+sleep 3
+read_settings
+echo "H2 缓存服务已启动：9093，baseDir=/app/data，同步年度=${YEAR}，间隔=${INTERVAL}s"
+
+# 首次立即同步一次
+NEXT_RUN=0
+while true; do
+  read_settings
+  NOW="$(date +%s)"
+  if [ -f "$TRIGGER" ]; then
+    rm -f "$TRIGGER"
+    echo "===== $(date '+%F %T') 手动触发同步 ====="
+    NEXT_RUN=0
+  fi
+  if [ "$NOW" -ge "$NEXT_RUN" ]; then
+    cat > /app/sync-config.properties <<EOF
 remote.host=${B_HOST}
 remote.port=9092
 remote.user=sa
@@ -15,21 +62,13 @@ local.user=sa
 local.password=
 years=${YEAR}
 EOF
-
-cd /app
-
-# 本地缓存 H2 服务：数据落到 /app/data（挂载到宿主机 data 目录）
-java -cp /app/h2-1.4.200.jar org.h2.tools.Server \
-  -tcp -tcpPort 9093 -tcpAllowOthers -ifNotExists -baseDir /app/data &
-H2_PID=$!
-trap 'kill "$H2_PID" 2>/dev/null || true' EXIT
-
-sleep 3
-echo "H2 缓存服务已启动：9093，baseDir=/app/data，同步年度=${YEAR}，间隔=${INTERVAL}s"
-
-while true; do
-  echo "===== $(date '+%F %T') 开始同步 ====="
-  java -cp "/app/h2-1.4.200.jar:/app/sync-classes" H2CacheSync || true
-  echo "===== $(date '+%F %T') 同步结束，${INTERVAL} 秒后再次同步 ====="
-  sleep "$INTERVAL"
+    echo "===== $(date '+%F %T') 开始同步（年度=${YEAR}，间隔=${INTERVAL}s） ====="
+    (cd /app && java -cp "/app/h2-1.4.200.jar:/app/sync-classes" H2CacheSync) || true
+    NEXT_RUN=$(( $(date +%s) + INTERVAL ))
+  fi
+  # 5 秒粒度轮询，使 Web 修改的间隔/年份/立即同步尽快生效
+  LEFT=$(( NEXT_RUN - $(date +%s) ))
+  if [ "$LEFT" -gt 5 ]; then LEFT=5; fi
+  if [ "$LEFT" -lt 1 ]; then LEFT=1; fi
+  sleep "$LEFT"
 done

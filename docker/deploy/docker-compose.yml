@@ -6,8 +6,8 @@ services:
     entrypoint: ["/app/entrypoint-sync.sh"]
     environment:
       B_HOST: "<B网卡2的IP>"
+      # 仅作首次默认值；运行后由 Web 管理端 /app/data/sync_settings.json 控制
       SYNC_INTERVAL: "900"
-      CURRENT_YEAR: "2026"
     volumes:
       - ./data:/app/data
     expose:

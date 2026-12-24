@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>批办单查询系统 · 管理控制台</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", sans-serif; margin: 0; color: #101828; background: #f6f8fb; font-size: 14px; }
+  .top { height: 60px; background: #1d3557; color: #fff; display: flex; align-items: center; gap: 14px; padding: 0 22px; }
+  .top h1 { font-size: 19px; margin: 0; font-weight: 600; }
+  .top .spacer { flex: 1; }
+  .top a { color: #fff; text-decoration: none; background: #e5e7eb; color: #111827; padding: 8px 14px; border-radius: 8px; }
+  .top a.ghost { background: rgba(255,255,255,.14); color: #fff; }
+  .tabs { display: flex; gap: 6px; background: #fff; border-bottom: 1px solid #e4e7ec; padding: 0 22px; overflow-x: auto; }
+  .tabs button { border: 0; background: transparent; padding: 14px 16px; font-size: 14px; cursor: pointer; color: #475467; border-bottom: 3px solid transparent; white-space: nowrap; }
+  .tabs button.active { color: #1d3557; font-weight: 600; border-bottom-color: #2563eb; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 20px; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .card { background: #fff; border: 1px solid #e4e7ec; border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+  .card h3 { margin: 0 0 14px; font-size: 15px; color: #1d3557; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; }
+  .field { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .field > label { min-width: 92px; color: #344054; }
+  input[type=text], input[type=password], input[type=number], input[type=date], input[type=datetime-local], select, textarea {
+    border: 1px solid #d0d5dd; border-radius: 6px; padding: 7px 10px; font-size: 14px; background: #fff; color: #101828; font-family: inherit;
+  }
+  input[type=text], input[type=password] { width: 240px; }
+  input.short { width: 110px; }
+  textarea { width: 100%; min-height: 90px; }
+  .btn { border: 0; border-radius: 7px; padding: 8px 16px; cursor: pointer; font-size: 14px; background: #2563eb; color: #fff; white-space: nowrap; }
+  .btn:hover { background: #1d4ed8; }
+  .btn.light { background: #fff; color: #111827; border: 1px solid #d0d5dd; }
+  .btn.light:hover { background: #f3f4f6; }
+  .btn.danger { background: #dc2626; }
+  .btn.danger:hover { background: #b91c1c; }
+  .btn.green { background: #059669; }
+  .btn.green:hover { background: #047857; }
+  .btn.small { padding: 5px 10px; font-size: 12px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #eef2f7; vertical-align: middle; }
+  th { background: #f9fafb; color: #475467; font-weight: 600; font-size: 13px; }
+  tr:hover td { background: #f9fbff; }
+  .muted { color: #667085; font-size: 12px; }
+  .checks { display: grid; grid-template-columns: repeat(2, minmax(150px, 1fr)); gap: 8px 14px; }
+  .checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 12px; background: #eef2ff; color: #3730a3; }
+  .tag.red { background: #fee2e2; color: #991b1b; }
+  .tag.green { background: #dcfce7; color: #166534; }
+  .modal-mask { position: fixed; inset: 0; background: rgba(16, 24, 40, .45); display: none; align-items: center; justify-content: center; z-index: 50; }
+  .modal-mask.show { display: flex; }
+  .modal { background: #fff; border-radius: 12px; padding: 20px; width: 560px; max-width: 94vw; max-height: 90vh; overflow: auto; box-shadow: 0 20px 50px rgba(16,24,40,.25); }
+  .modal h3 { margin: 0 0 14px; }
+  .modal .foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+  .db-list { overflow-x: auto; }
+  .toast { position: fixed; right: 22px; bottom: 22px; background: #111827; color: #fff; padding: 12px 18px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 99; max-width: 480px; }
+  .toast.show { opacity: .95; }
+  .toast.err { background: #b42318; }
+  .range-val { min-width: 44px; color: #475467; }
+  .browse-path { font-family: Consolas, monospace; color: #344054; margin: 8px 0; word-break: break-all; }
+  .clickable { cursor: pointer; color: #2563eb; }
+  .kv { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; }
+  @media (max-width: 760px) { .field { flex-wrap: wrap; } input[type=text], input[type=password] { width: 100%; } }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>批办单查询系统 · 管理控制台</h1>
+  <div class="spacer"></div>
+  <span id="who" class="muted" style="color:#cbd5e1"></span>
+  <a href="/browse" class="ghost">返回查询页</a>
+  <a href="/api/logout">退出</a>
+</div>
+<div class="tabs">
+  <button data-tab="server" class="active">服务器设置</button>
+  <button data-tab="users">用户管理</button>
+  <button data-tab="watermark">水印设置</button>
+  <button data-tab="database">数据库设置</button>
+  <button data-tab="audit">审计日志</button>
+</div>
+<div class="wrap">
+
+  <!-- ============ 服务器设置 ============ -->
+  <div class="panel active" id="panel-server">
+    <div class="card">
+      <h3>服务器配置</h3>
+      <div class="field"><label>Web 端口</label><input type="number" id="cfgPort" class="short" min="1024" max="65535"> <span class="muted">1024-65535，默认 8080（修改后需重启）</span></div>
+      <div class="row">
+        <button class="btn" id="btnSaveConfig">保存配置</button>
+        <button class="btn danger" id="btnRestart">重启服务器</button>
+        <span class="muted" id="verInfo"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>运行信息</h3>
+      <div class="kv">
+        <div class="muted">数据目录</div><div id="dataDir" style="font-family:Consolas,monospace;word-break:break-all"></div>
+        <div class="muted">当前端口</div><div id="curPort"></div>
+        <div class="muted">默认管理员</div><div>admin / admin123（首次登录后请立即修改密码）</div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>服务器日志（最近 400 行）</h3>
+      <textarea id="serverLog" readonly style="min-height:260px;font-family:Consolas,monospace;font-size:12px;white-space:pre"></textarea>
+      <div style="margin-top:10px"><button class="btn light" id="btnRefreshLog">刷新日志</button></div>
+    </div>
+  </div>
+
+  <!-- ============ 用户管理 ============ -->
+  <div class="panel" id="panel-users">
+    <div class="card">
+      <h3>用户列表</h3>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn" id="btnAddUser">添加用户</button>
+        <button class="btn light" id="btnRefreshUsers">刷新</button>
+        <span class="muted">默认管理员 admin 不可删除、不可降级；权限按用户单独设置</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>用户名</th><th>权限级别</th><th>管理员</th><th>状态</th><th>创建时间</th><th style="width:270px">操作</th></tr></thead>
+        <tbody id="userRows"></tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 用户编辑弹窗 -->
+  <div class="modal-mask" id="userModal">
+    <div class="modal">
+      <h3 id="userModalTitle">添加用户</h3>
+      <div class="field"><label>用户名</label><input type="text" id="uUsername"></div>
+      <div class="field"><label>密码</label><input type="password" id="uPassword" autocomplete="new-password"></div>
+      <div class="field"><label>状态</label>
+        <label><input type="checkbox" id="uAdmin"> 管理员</label>
+        <label style="margin-left:16px"><input type="checkbox" id="uActive" checked> 启用</label>
+      </div>
+      <div class="field"><label>权限预设</label>
+        <select id="uPreset">
+          <option value="-1">自定义</option>
+          <option value="3">只读（浏览+预览）</option>
+          <option value="7">打印（只读+打印）</option>
+          <option value="95">下载（打印+下载 doc+批量 doc+日期筛选）</option>
+          <option value="479">下载（打印+下载 doc/pdf+批量 doc/pdf+日期筛选）</option>
+          <option value="65535">完整权限（所有功能）</option>
+        </select>
+      </div>
+      <div class="card" style="padding:14px;margin:0">
+        <h3 style="margin-bottom:10px">详细权限（可单独勾选）</h3>
+        <div class="checks" id="permChecks">
+          <label><input type="checkbox" data-perm="1"> 浏览文件列表</label>
+          <label><input type="checkbox" data-perm="2"> 预览文件</label>
+          <label><input type="checkbox" data-perm="4"> 打印</label>
+          <label><input type="checkbox" data-perm="8"> 下载（doc）</label>
+          <label><input type="checkbox" data-perm="128"> 下载（pdf）</label>
+          <label><input type="checkbox" data-perm="16"> 批量下载（doc）</label>
+          <label><input type="checkbox" data-perm="256"> 批量下载（pdf）</label>
+          <label><input type="checkbox" data-perm="32"> 水印导出</label>
+          <label><input type="checkbox" data-perm="64"> 日期筛选</label>
+        </div>
+      </div>
+      <div class="foot">
+        <button class="btn light" id="btnUserCancel">取消</button>
+        <button class="btn" id="btnUserSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 水印设置 ============ -->
+  <div class="panel" id="panel-watermark">
+    <div class="card">
+      <h3>功能启用</h3>
+      <label><input type="checkbox" id="wmEnabled"> 启用水印功能（关闭后所有用户 Web 页面的“添加水印导出”按钮隐藏）</label>
+    </div>
+    <div class="card">
+      <h3>关键词水印规则</h3>
+      <table>
+        <thead><tr><th>检测文本</th><th>水印文本</th><th style="width:70px">启用</th><th style="width:130px">操作</th></tr></thead>
+        <tbody id="kwRows"></tbody>
+      </table>
+      <div class="row" style="margin-top:12px">
+        <button class="btn green" id="btnKwAdd">添加关键词</button>
+        <span class="muted">匹配“拟办意见/承办意见”文本；命中后按关键词生成水印图片</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>统一水印</h3>
+      <label><input type="checkbox" id="wmUnified"> 启用统一水印（忽略关键词，所有批办单使用相同水印）</label>
+      <div class="field" style="margin-top:12px"><label>水印文字</label><input type="text" id="wmUnifiedText" style="width:360px"></div>
+    </div>
+    <div class="card">
+      <h3>水印样式</h3>
+      <div class="row">
+        <div class="field" style="margin:0"><label>字号(pt)</label><input type="number" id="wmFontSize" class="short" min="8" max="72"></div>
+        <div class="field" style="margin:0"><label>颜色</label><input type="color" id="wmColor"></div>
+        <div class="field" style="margin:0"><label>密度</label>
+          <select id="wmDensity"><option value="sparse">稀疏</option><option value="medium">中等</option><option value="dense">密集</option></select>
+        </div>
+      </div>
+      <div class="field" style="margin-top:12px"><label>透明度</label><input type="range" id="wmOpacity" min="0" max="100" style="flex:1;max-width:320px"><span class="range-val" id="wmOpacityVal">30%</span></div>
+      <div class="field"><label>旋转角度</label><input type="range" id="wmRotation" min="-90" max="90" style="flex:1;max-width:320px"><span class="range-val" id="wmRotationVal">45°</span></div>
+      <div class="field"><label>下载选项</label><label><input type="checkbox" id="wmZip"> 打包下载（取消勾选则逐个下载图片）</label></div>
+    </div>
+    <div class="card">
+      <div class="row"><button class="btn" id="btnWmSave">保存水印设置</button><span class="muted" id="wmHint"></span></div>
+    </div>
+  </div>
+
+  <!-- 关键词编辑弹窗 -->
+  <div class="modal-mask" id="kwModal">
+    <div class="modal" style="width:460px">
+      <h3 id="kwModalTitle">添加关键词</h3>
+      <div class="field"><label>检测文本</label><input type="text" id="kwDetect" style="width:280px"></div>
+      <div class="field"><label>水印文本</label><input type="text" id="kwText" style="width:280px"></div>
+      <div class="field"><label>启用</label><input type="checkbox" id="kwEnabled" checked></div>
+      <div class="foot"><button class="btn light" id="btnKwCancel">取消</button><button class="btn" id="btnKwSave">确定</button></div>
+    </div>
+  </div>
+
+  <!-- ============ 数据库设置 ============ -->
+  <div class="panel" id="panel-database">
+    <div class="card">
+      <h3>已添加的数据库</h3>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn" id="btnDbLocal">添加本地数据库(H2 / SQLite)</button>
+        <button class="btn green" id="btnDbRemote">添加远程数据库(H2 TCP)</button>
+        <button class="btn light" id="btnDbRefresh">刷新当前数据库</button>
+        <span class="muted" id="dbStatus"></span>
+      </div>
+      <div class="db-list">
+      <table>
+        <thead><tr><th>名称</th><th>路径（远程时含账号信息）</th><th>类型</th><th>状态</th><th style="width:230px">操作</th></tr></thead>
+        <tbody id="dbRows"></tbody>
+      </table>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>当年库同步设置（Docker 缓存）</h3>
+      <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap">
+        <label>同步间隔 <input type="number" id="syncMinutes" class="short" min="1" max="120" style="width:80px"> 分钟</label>
+        <label>同步年度
+          <select id="syncYearMode">
+            <option value="auto">自动跟随系统年份</option>
+            <option value="manual">手动指定</option>
+          </select>
+        </label>
+        <input type="number" id="syncYear" class="short" min="2020" max="2100" style="width:100px">
+        <label><input type="checkbox" id="syncAutoSwitch"> 同步成功后自动切换为当年库</label>
+        <button class="btn" id="btnSyncSave">保存设置</button>
+        <button class="btn green" id="btnSyncNow">立即同步</button>
+        <span class="muted" id="syncStatus"></span>
+      </div>
+      <div class="muted" style="margin-top:8px">说明：同步由飞牛 Docker 的 h2cache 容器执行；往年库为本地静态文件，不参与同步。修改后无需重建容器。</div>
+    </div>
+  </div>
+
+  <!-- 本地数据库浏览弹窗 -->
+  <div class="modal-mask" id="dbLocalModal">
+    <div class="modal" style="width:720px">
+      <h3>选择服务器上的数据库文件</h3>
+      <div class="row" style="margin-bottom:6px">
+        <button class="btn light small" id="btnDbUp">上级目录</button>
+        <button class="btn light small" id="btnDbGoData">数据目录</button>
+      </div>
+      <div class="browse-path" id="dbCurDir"></div>
+      <div style="max-height:300px;overflow:auto;border:1px solid #eef2f7;border-radius:6px">
+        <table>
+          <thead><tr><th>名称</th><th style="width:100px">大小</th><th style="width:110px">操作</th></tr></thead>
+          <tbody id="dbBrowseRows"></tbody>
+        </table>
+      </div>
+      <div class="muted" style="margin-top:8px">支持 H2 数据库（*.mv.db，自动去掉扩展名）与 SQLite 数据库（*.db，表 complaints）</div>
+      <div class="foot">
+        <button class="btn light" id="btnDbLocalCancel">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 远程数据库弹窗 -->
+  <div class="modal-mask" id="dbRemoteModal">
+    <div class="modal" style="width:520px">
+      <h3>添加远程数据库 (H2 TCP)</h3>
+      <div class="field"><label>服务器 IP</label><input type="text" id="rHost" placeholder="例如 192.168.1.100"></div>
+      <div class="field"><label>端口</label><input type="number" id="rPort" class="short" value="9092" min="1" max="65535"></div>
+      <div class="field"><label>数据库路径</label><input type="text" id="rPath" placeholder="远程机器上数据库路径(不含扩展名)，例如 /data/doc-2026"></div>
+      <div class="field"><label>用户名</label><input type="text" id="rUser" value="sa"></div>
+      <div class="field"><label>密码</label><input type="password" id="rPassword"></div>
+      <div class="muted">远程库以只读方式打开（ACCESS_MODE_DATA=r），每 30 秒自动刷新一次</div>
+      <div class="foot">
+        <button class="btn light" id="btnRemoteCancel">取消</button>
+        <button class="btn" id="btnRemoteSave">连接并添加</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 审计日志 ============ -->
+  <div class="panel" id="panel-audit">
+    <div class="card">
+      <h3>审计日志</h3>
+      <div class="row" style="margin-bottom:10px">
+        <label>用户名 <input type="text" id="audUser" class="short" placeholder="全部" style="width:120px"></label>
+        <label>操作类型 <select id="audAction"><option value="">全部</option></select></label>
+        <label>开始时间 <input type="datetime-local" id="audStart"></label>
+        <label>结束时间 <input type="datetime-local" id="audEnd"></label>
+        <button class="btn" id="btnAudQuery">查询</button>
+        <button class="btn light" id="btnAudExport">导出JSON</button>
+        <button class="btn danger" id="btnAudClear">清空日志</button>
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th style="width:160px">时间</th><th>用户名</th><th>操作</th><th>目标</th><th>IP地址</th><th style="width:70px">状态</th></tr></thead>
+        <tbody id="audRows"></tbody>
+      </table>
+      </div>
+      <div class="muted" id="audCount" style="margin-top:8px"></div>
+    </div>
+  </div>
+
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let toastTimer = null;
+function toast(msg, err) {
+  const t = $('toast');
+  t.textContent = msg || '';
+  t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = 'toast'; }, 3200);
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+async function api(url, opts) {
+  const init = Object.assign({ credentials: 'same-origin' }, opts || {});
+  if (init.body && typeof init.body !== 'string') {
+    init.body = JSON.stringify(init.body);
+    init.headers = Object.assign({ 'Content-Type': 'application/json' }, init.headers || {});
+  }
+  const res = await fetch(url, init);
+  if (res.status === 401) { location.href = '/login'; throw new Error('未登录'); }
+  let data = null;
+  try { data = await res.json(); } catch (e) { data = null; }
+  if (!res.ok || (data && data.success === false)) {
+    throw new Error((data && data.error) || ('请求失败(' + res.status + ')'));
+  }
+  return data || {};
+}
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
+  if (name === 'users') loadUsers();
+  if (name === 'watermark') loadWatermark();
+  if (name === 'database') { loadDatabases(); loadSyncSettings(); }
+  if (name === 'audit') loadAudit();
+  if (name === 'server') loadServerLog();
+}
+
+/* ---------- 初始化 ---------- */
+async function init() {
+  try {
+    const ui = await api('/api/user');
+    if (!ui.user || !ui.user.isAdmin) {
+      document.body.innerHTML = '<div style="padding:60px;text-align:center;font-size:16px">仅管理员可访问管理控制台。<br><br><a href="/browse">返回查询页</a></div>';
+      return;
+    }
+    $('who').textContent = '管理员：' + ui.user.username;
+  } catch (e) { return; }
+  await loadConfig();
+  loadServerLog();
+}
+async function loadConfig() {
+  const d = await api('/api/admin/config');
+  const c = d.config;
+  $('cfgPort').value = c.port;
+  $('dataDir').textContent = d.dataDir;
+  $('curPort').textContent = c.port;
+  $('verInfo').textContent = '版本 ' + (d.version || '');
+}
+
+/* ---------- 服务器设置 ---------- */
+$('btnSaveConfig').onclick = async () => {
+  const port = parseInt($('cfgPort').value, 10);
+  if (!(port >= 1024 && port <= 65535)) { toast('端口范围需为 1024-65535', true); return; }
+  try {
+    const r = await api('/api/admin/config', { method: 'POST', body: {
+      port: port } });
+    toast(r.msg || '配置已保存');
+    if (r.restartRequired) $('verInfo').textContent = '端口有变更，请点击“重启服务器”生效';
+  } catch (e) { toast(e.message, true); }
+};
+async function waitServerBack(cb) {
+  let tries = 0;
+  const timer = setInterval(async () => {
+    tries++;
+    try {
+      const res = await fetch('/api/user', { credentials: 'same-origin' });
+      if (res.ok || res.status === 401) { clearInterval(timer); cb(); }
+    } catch (e) { /* still restarting */ }
+    if (tries > 60) { clearInterval(timer); toast('服务器重启超时，请检查进程', true); }
+  }, 1000);
+}
+$('btnRestart').onclick = async () => {
+  if (!confirm('确定要重启服务器吗？重启期间 Web 访问会短暂中断。')) return;
+  try {
+    await api('/api/admin/restart', { method: 'POST', body: {} });
+    toast('服务器正在重启...');
+    setTimeout(() => waitServerBack(() => location.reload()), 1500);
+  } catch (e) { toast(e.message, true); }
+};
+async function loadServerLog() {
+  try {
+    const d = await api('/api/admin/server/log');
+    const ta = $('serverLog');
+    ta.value = (d.lines || []).join('\n');
+    ta.scrollTop = ta.scrollHeight;
+  } catch (e) { }
+}
+$('btnRefreshLog').onclick = loadServerLog;
+
+/* ---------- 用户管理 ---------- */
+let usersCache = [];
+let editingUser = null;
+async function loadUsers() {
+  try {
+    const d = await api('/api/admin/users');
+    usersCache = d.users || [];
+    const tb = $('userRows');
+    tb.innerHTML = '';
+    for (const u of usersCache) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td><strong>' + esc(u.username) + '</strong>' + (u.isAdmin ? ' <span class="tag">管理员</span>' : '') + '</td>' +
+        '<td>' + esc(u.permissionsText) + '</td>' +
+        '<td>' + (u.isAdmin ? '是' : '否') + '</td>' +
+        '<td>' + (u.isActive ? '<span class="tag green">启用</span>' : '<span class="tag red">禁用</span>') + '</td>' +
+        '<td>' + esc((u.createdAt || '').replace('T', ' ').slice(0, 16)) + '</td>' +
+        '<td></td>';
+      const ops = tr.children[5];
+      const bEdit = document.createElement('button'); bEdit.className = 'btn light small'; bEdit.textContent = '编辑'; bEdit.style.marginRight = '6px';
+      bEdit.onclick = () => openUserModal(u);
+      ops.appendChild(bEdit);
+      const bPwd = document.createElement('button'); bPwd.className = 'btn light small'; bPwd.textContent = '修改密码'; bPwd.style.marginRight = '6px';
+      bPwd.onclick = async () => {
+        const p = prompt('为用户 "' + u.username + '" 设置新密码：');
+        if (!p) return;
+        try { const r = await api('/api/admin/users/password', { method: 'POST', body: { username: u.username, password: p } }); toast(r.msg || '密码已修改'); }
+        catch (e) { toast(e.message, true); }
+      };
+      ops.appendChild(bPwd);
+      if (u.username !== 'admin') {
+        const bDel = document.createElement('button'); bDel.className = 'btn danger small'; bDel.textContent = '删除';
+        bDel.onclick = async () => {
+          if (!confirm('确定要删除用户 "' + u.username + '" 吗？')) return;
+          try { await api('/api/admin/users/delete', { method: 'POST', body: { username: u.username } }); toast('用户已删除'); loadUsers(); }
+          catch (e) { toast(e.message, true); }
+        };
+        ops.appendChild(bDel);
+      }
+      tb.appendChild(tr);
+    }
+  } catch (e) { toast(e.message, true); }
+}
+$('btnRefreshUsers').onclick = loadUsers;
+$('btnAddUser').onclick = () => openUserModal(null);
+function setPermChecks(perms) {
+  document.querySelectorAll('#permChecks input[data-perm]').forEach(cb => { cb.checked = (perms & parseInt(cb.dataset.perm, 10)) !== 0; });
+  updatePresetFromChecks();
+}
+function getPermChecks() {
+  let p = 0;
+  document.querySelectorAll('#permChecks input[data-perm]').forEach(cb => { if (cb.checked) p |= parseInt(cb.dataset.perm, 10); });
+  return p;
+}
+function updatePresetFromChecks() {
+  const p = getPermChecks();
+  const sel = $('uPreset');
+  let found = false;
+  for (const o of sel.options) if (parseInt(o.value, 10) === p) { sel.value = o.value; found = true; break; }
+  if (!found) sel.value = '-1';
+}
+function openUserModal(u) {
+  editingUser = u;
+  $('userModalTitle').textContent = u ? '编辑用户' : '添加用户';
+  $('uUsername').value = u ? u.username : '';
+  $('uUsername').readOnly = !!u;
+  $('uPassword').value = '';
+  $('uPassword').placeholder = u ? '留空表示不修改密码' : '请输入密码';
+  $('uAdmin').checked = u ? !!u.isAdmin : false;
+  $('uActive').checked = u ? !!u.isActive : true;
+  $('uAdmin').disabled = (u && u.username === 'admin');
+  $('uActive').disabled = (u && u.username === 'admin');
+  $('btnUserSave').disabled = false;
+  if (u) setPermChecks(u.permissions); else setPermChecks(479);
+  $('userModal').classList.add('show');
+}
+$('uPreset').onchange = () => {
+  const v = parseInt($('uPreset').value, 10);
+  if (v >= 0) {
+    document.querySelectorAll('#permChecks input[data-perm]').forEach(cb => { cb.checked = (v & parseInt(cb.dataset.perm, 10)) !== 0; });
+  }
+};
+document.querySelectorAll('#permChecks input[data-perm]').forEach(cb => cb.addEventListener('change', updatePresetFromChecks));
+$('btnUserCancel').onclick = () => $('userModal').classList.remove('show');
+$('btnUserSave').onclick = async () => {
+  const username = $('uUsername').value.trim();
+  const password = $('uPassword').value;
+  if (!username) { toast('用户名不能为空', true); return; }
+  const body = {
+    username: username, password: password, editing: !!editingUser,
+    isAdmin: $('uAdmin').checked, isActive: $('uActive').checked, permissions: getPermChecks()
+  };
+  if (!editingUser && !password) { toast('密码不能为空', true); return; }
+  try {
+    const r = await api('/api/admin/users/save', { method: 'POST', body: body });
+    toast(r.msg || '保存成功');
+    $('userModal').classList.remove('show');
+    loadUsers();
+  } catch (e) { toast(e.message, true); }
+};
+
+/* ---------- 水印设置 ---------- */
+let wmCfg = null;
+async function loadWatermark() {
+  try {
+    const d = await api('/api/admin/watermark');
+    wmCfg = d.config || {};
+    const st = wmCfg.watermarkStyle || wmCfg;
+    $('wmEnabled').checked = !!st.enabled;
+    $('wmUnified').checked = !!st.enableUnified;
+    $('wmUnifiedText').value = st.unifiedText || '';
+    $('wmFontSize').value = st.fontSize;
+    $('wmColor').value = st.color || '#808080';
+    $('wmOpacity').value = st.opacity;
+    $('wmOpacityVal').textContent = st.opacity + '%';
+    $('wmRotation').value = st.rotation;
+    $('wmRotationVal').textContent = st.rotation + '°';
+    $('wmDensity').value = st.density || 'medium';
+    $('wmZip').checked = st.zipDownload !== false;
+    renderKeywords();
+  } catch (e) { toast(e.message, true); }
+}
+function renderKeywords() {
+  const tb = $('kwRows');
+  tb.innerHTML = '';
+  const kws = (wmCfg && wmCfg.keywords) || [];
+  kws.forEach((k, idx) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + esc(k.detectText) + '</td><td>' + esc(k.watermarkText) + '</td>' +
+      '<td><input type="checkbox" ' + (k.enabled ? 'checked' : '') + '></td><td></td>';
+    tr.querySelector('input').onchange = (ev) => { wmCfg.keywords[idx].enabled = ev.target.checked; };
+    const bE = document.createElement('button'); bE.className = 'btn light small'; bE.textContent = '编辑'; bE.style.marginRight = '6px';
+    bE.onclick = () => openKwModal(idx);
+    const bD = document.createElement('button'); bD.className = 'btn danger small'; bD.textContent = '删除';
+    bD.onclick = () => { wmCfg.keywords.splice(idx, 1); renderKeywords(); };
+    tr.children[3].appendChild(bE); tr.children[3].appendChild(bD);
+    tb.appendChild(tr);
+  });
+}
+let editingKw = -1;
+function openKwModal(idx) {
+  editingKw = idx;
+  $('kwModalTitle').textContent = idx >= 0 ? '编辑关键词' : '添加关键词';
+  const k = idx >= 0 ? wmCfg.keywords[idx] : { detectText: '', watermarkText: '', enabled: true };
+  $('kwDetect').value = k.detectText; $('kwText').value = k.watermarkText; $('kwEnabled').checked = !!k.enabled;
+  $('kwModal').classList.add('show');
+}
+$('btnKwAdd').onclick = () => openKwModal(-1);
+$('btnKwCancel').onclick = () => $('kwModal').classList.remove('show');
+$('btnKwSave').onclick = () => {
+  const d = $('kwDetect').value.trim(), w = $('kwText').value.trim();
+  if (!d || !w) { toast('检测文本和水印文本不能为空', true); return; }
+  const obj = { detectText: d, watermarkText: w, enabled: $('kwEnabled').checked };
+  if (editingKw >= 0) wmCfg.keywords[editingKw] = obj; else wmCfg.keywords.push(obj);
+  $('kwModal').classList.remove('show');
+  renderKeywords();
+};
+$('wmOpacity').oninput = () => { $('wmOpacityVal').textContent = $('wmOpacity').value + '%'; };
+$('wmRotation').oninput = () => { $('wmRotationVal').textContent = $('wmRotation').value + '°'; };
+$('btnWmSave').onclick = async () => {
+  const cfg = {
+    enabled: $('wmEnabled').checked,
+    enableUnified: $('wmUnified').checked,
+    unifiedText: $('wmUnifiedText').value,
+    fontSize: parseInt($('wmFontSize').value, 10) || 14,
+    color: $('wmColor').value,
+    opacity: parseInt($('wmOpacity').value, 10),
+    rotation: parseInt($('wmRotation').value, 10),
+    density: $('wmDensity').value,
+    zipDownload: $('wmZip').checked,
+    keywords: (wmCfg && wmCfg.keywords) || []
+  };
+  try {
+    const r = await api('/api/admin/watermark', { method: 'POST', body: { config: cfg } });
+    toast(r.msg || '水印设置已保存');
+    loadWatermark();
+  } catch (e) { toast(e.message, true); }
+};
+
+/* ---------- 数据库设置 ---------- */
+let dbCache = [];
+async function loadDatabases() {
+  try {
+    const d = await api('/api/databases');
+    dbCache = d.databases || [];
+    const tb = $('dbRows');
+    tb.innerHTML = '';
+    for (const db of dbCache) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td>' + esc(db.name) + '</td><td style="font-family:Consolas,monospace;font-size:12px;word-break:break-all">' + esc(db.path) + '</td>' +
+        '<td>' + (db.remote ? '远程 H2 TCP' : '本地') + '</td>' +
+        '<td>' + (db.active ? '<span class="tag green">当前使用</span>' : '<span class="tag">未启用</span>') + '</td><td></td>';
+      const ops = tr.children[4];
+      if (!db.active) {
+        const bS = document.createElement('button'); bS.className = 'btn small'; bS.textContent = '设为当前'; bS.style.marginRight = '6px';
+        bS.onclick = async () => {
+          try { await api('/api/databases/select?path=' + encodeURIComponent(db.path)); toast('已切换数据库'); loadDatabases(); }
+          catch (e) { toast(e.message, true); }
+        };
+        ops.appendChild(bS);
+      }
+      const bR = document.createElement('button'); bR.className = 'btn light small'; bR.textContent = '删除'; bR.style.marginRight = '6px';
+      bR.onclick = async () => {
+        if (!confirm('确定要从列表中删除此数据库吗？\n\n' + db.path + '\n\n（仅移除配置，不会删除数据库文件）')) return;
+        try { await api('/api/admin/database/remove', { method: 'POST', body: { path: db.path } }); toast('数据库已移除'); loadDatabases(); }
+        catch (e) { toast(e.message, true); }
+      };
+      ops.appendChild(bR);
+      if (db.active) {
+        const bF = document.createElement('button'); bF.className = 'btn green small'; bF.textContent = '刷新数据';
+        bF.onclick = async () => {
+          try { const r = await api('/api/admin/database/refresh', { method: 'POST', body: { path: db.path } }); toast('数据库已刷新，共 ' + r.count + ' 条记录'); }
+          catch (e) { toast(e.message, true); }
+        };
+        ops.appendChild(bF);
+      }
+      tb.appendChild(tr);
+    }
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ---------- 当年库同步设置 ---------- */
+async function loadSyncStatus() {
+  try {
+    const r = await api('/api/admin/sync/status');
+    const st = r.status || {};
+    $('syncStatus').textContent = st.time
+      ? (st.time + ' · ' + (st.success ? '成功' : '失败') + ' · ' + (st.rows || 0) + ' 行 · ' + (st.message || ''))
+      : (st.message || '尚无同步记录');
+  } catch (e) { /* 忽略状态读取失败 */ }
+}
+async function loadSyncSettings() {
+  try {
+    const r = await api('/api/admin/sync/settings');
+    const s = r.settings || {};
+    $('syncMinutes').value = s.intervalMinutes || 15;
+    $('syncYearMode').value = s.yearMode || 'auto';
+    $('syncYear').value = s.year || new Date().getFullYear();
+    $('syncAutoSwitch').checked = s.autoSwitch !== false;
+    $('syncYear').disabled = $('syncYearMode').value !== 'manual';
+    await loadSyncStatus();
+  } catch (e) { toast(e.message, true); }
+}
+$('syncYearMode').onchange = () => { $('syncYear').disabled = $('syncYearMode').value !== 'manual'; };
+$('btnSyncSave').onclick = async () => {
+  try {
+    await api('/api/admin/sync/settings', { method: 'POST', body: {
+      intervalMinutes: parseInt($('syncMinutes').value, 10) || 15,
+      yearMode: $('syncYearMode').value,
+      year: parseInt($('syncYear').value, 10) || new Date().getFullYear(),
+      autoSwitch: $('syncAutoSwitch').checked
+    }});
+    toast('同步设置已保存'); loadSyncSettings();
+  } catch (e) { toast(e.message, true); }
+};
+$('btnSyncNow').onclick = async () => {
+  try {
+    await api('/api/admin/sync/now', { method: 'POST', body: {} });
+    toast('已触发立即同步，稍后查看状态');
+    setTimeout(loadSyncStatus, 8000);
+  } catch (e) { toast(e.message, true); }
+};
+$('btnDbRefresh').onclick = async () => {
+  try { const r = await api('/api/admin/database/refresh', { method: 'POST', body: {} }); toast('数据库已刷新，共 ' + r.count + ' 条记录'); loadDatabases(); }
+  catch (e) { toast(e.message, true); }
+};
+$('btnDbRemote').onclick = () => { $('dbRemoteModal').classList.add('show'); };
+$('btnRemoteCancel').onclick = () => $('dbRemoteModal').classList.remove('show');
+$('btnRemoteSave').onclick = async () => {
+  const body = { remote: true, host: $('rHost').value.trim(), port: parseInt($('rPort').value, 10) || 9092,
+    remotePath: $('rPath').value.trim(), user: $('rUser').value.trim() || 'sa', password: $('rPassword').value, select: true };
+  if (!body.host || !body.remotePath) { toast('IP 和数据库路径不能为空', true); return; }
+  $('btnRemoteSave').disabled = true;
+  try {
+    const r = await api('/api/admin/database/add', { method: 'POST', body: body });
+    toast(r.msg || '远程数据库已添加');
+    $('dbRemoteModal').classList.remove('show');
+    $('rPassword').value = '';
+    loadDatabases();
+  } catch (e) { toast(e.message, true); }
+  finally { $('btnRemoteSave').disabled = false; }
+};
+let browseDir = '';
+$('btnDbLocal').onclick = async () => {
+  $('dbLocalModal').classList.add('show');
+  await browseDirTo('');
+};
+$('btnDbLocalCancel').onclick = () => $('dbLocalModal').classList.remove('show');
+$('btnDbUp').onclick = async () => { if (browseDir) await browseDirTo(browseParent); };
+$('btnDbGoData').onclick = async () => { await browseDirTo(''); };
+let browseParent = '';
+async function browseDirTo(dir) {
+  try {
+    const d = await api('/api/admin/database/browse?dir=' + encodeURIComponent(dir || ''));
+    browseDir = d.dir; browseParent = d.parent || '';
+    $('dbCurDir').textContent = d.dir;
+    const tb = $('dbBrowseRows');
+    tb.innerHTML = '';
+    for (const sub of (d.dirs || [])) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td colspan="3" class="clickable">📁 ' + esc(sub.split(/[\\/]/).pop()) + '</td>';
+      tr.onclick = () => browseDirTo(sub);
+      tb.appendChild(tr);
+    }
+    for (const f of (d.files || [])) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td>🗄 ' + esc(f.name) + '</td><td class="muted">' + (f.size / 1024 / 1024).toFixed(2) + ' MB</td><td></td>';
+      const b = document.createElement('button'); b.className = 'btn green small'; b.textContent = '添加';
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          const r = await api('/api/admin/database/add', { method: 'POST', body: { path: f.path, remote: false, select: true } });
+          toast(r.msg || '数据库已添加'); loadDatabases();
+        } catch (e) { toast(e.message, true); b.disabled = false; }
+      };
+      tr.children[2].appendChild(b);
+      tb.appendChild(tr);
+    }
+    if (!(d.dirs || []).length && !(d.files || []).length) tb.innerHTML = '<tr><td colspan="3" class="muted">此目录下没有数据库文件或子目录</td></tr>';
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ---------- 审计日志 ---------- */
+async function loadAudit() {
+  try {
+    const params = new URLSearchParams();
+    const u = $('audUser').value.trim();
+    if (u) params.set('username', u);
+    const a = $('audAction').value;
+    if (a !== '') params.set('action', a);
+    const s = $('audStart').value, e = $('audEnd').value;
+    if (s) params.set('start', new Date(s).getTime());
+    if (e) params.set('end', new Date(e).getTime());
+    const d = await api('/api/admin/audit?' + params.toString());
+    const sel = $('audAction');
+    if (sel.options.length <= 1 && d.actions) {
+      d.actions.forEach((name, i) => {
+        const o = document.createElement('option'); o.value = i; o.textContent = name; sel.appendChild(o);
+      });
+    }
+    const tb = $('audRows');
+    tb.innerHTML = '';
+    const logs = d.logs || [];
+    for (const l of logs) {
+      const tr = document.createElement('tr');
+      if (!l.success) tr.style.color = '#b42318';
+      tr.innerHTML = '<td>' + esc(l.timestamp) + '</td><td>' + esc(l.username) + '</td><td>' + esc(l.actionText) + '</td>' +
+        '<td style="word-break:break-all">' + esc(l.target) + '</td><td>' + esc(l.ipAddress) + '</td>' +
+        '<td>' + (l.success ? '成功' : '失败') + '</td>';
+      tb.appendChild(tr);
+    }
+    if (!logs.length) tb.innerHTML = '<tr><td colspan="6" class="muted">没有符合条件的日志</td></tr>';
+    $('audCount').textContent = '共 ' + logs.length + ' 条（最多保留最近 10000 条）';
+  } catch (e) { toast(e.message, true); }
+}
+$('btnAudQuery').onclick = loadAudit;
+$('btnAudExport').onclick = () => { location.href = '/api/admin/audit/export?download=1'; };
+$('btnAudClear').onclick = async () => {
+  if (!confirm('确定要清空所有审计日志吗？此操作不可恢复！')) return;
+  try { await api('/api/admin/audit/clear', { method: 'POST', body: {} }); toast('审计日志已清空'); loadAudit(); }
+  catch (e) { toast(e.message, true); }
+};
+
+/* ---------- tabs ---------- */
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+// close modals by clicking mask background
+document.querySelectorAll('.modal-mask').forEach(m => m.addEventListener('mousedown', ev => { if (ev.target === m) m.classList.remove('show'); }));
+
+init();
+</script>
+</body>
+</html>

@@ -2,8 +2,12 @@ import java.io.File;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.sql.*;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 把 A 电脑的 H2 数据库通过 B 的 9092 转发，定期完整同步到 C 本地缓存。
@@ -51,21 +55,47 @@ public class H2CacheSync {
             if (!y.trim().isEmpty()) years.add(y.trim());
         }
 
+        Path dataDir = Files.isDirectory(Paths.get("/app/data"))
+                ? Paths.get("/app/data") : Paths.get("data");
+        String settingsText = readText(dataDir.resolve("sync_settings.json"));
+        String yearMode = jsonString(settingsText, "yearMode", "auto");
+        String manualYear = jsonString(settingsText, "year", "");
+        boolean autoSwitch = jsonBool(settingsText, "autoSwitch", true);
+        String targetYear;
+        if ("manual".equalsIgnoreCase(yearMode) && manualYear.matches("\\d{4}")) {
+            targetYear = manualYear;
+        } else {
+            targetYear = String.valueOf(java.time.LocalDate.now().getYear());
+        }
+        years = Collections.singletonList(targetYear);
+
         info("========== 同步开始 ==========");
+        int totalRows = 0;
+        String lastError = null;
+        boolean allOk = true;
         for (String year : years) {
             String remoteUrl = "jdbc:h2:tcp://" + host + ":" + port + "/./doc-" + year;
             String localUrl = localPrefix + "doc-" + year;
             try {
-                syncOneYear(remoteUrl, localUrl, ruser, rpwd, luser, lpwd);
+                int rows = syncOneYear(remoteUrl, localUrl, ruser, rpwd, luser, lpwd);
+                totalRows += rows;
             } catch (SQLException e) {
+                allOk = false;
+                lastError = e.getMessage();
                 warn("年度 " + year + " 同步失败（A 或 B 可能未开机）：" + e.getMessage());
             }
+        }
+        String message = allOk ? "同步成功" : ("同步失败：" + lastError);
+        writeStatus(dataDir, allOk, targetYear, totalRows, message);
+        if (allOk && autoSwitch) {
+            writeText(dataDir.resolve("sync_active_request.json"),
+                    "{\"path\":\"tcp://sa@h2cache:9093/./doc-" + targetYear + "\",\"year\":" + targetYear + "}");
         }
         info("========== 同步结束 ==========");
         log.close();
     }
 
-    private static void syncOneYear(String remoteUrl, String localUrl,
+    private static int syncOneYear(String remoteUrl, String localUrl,
                                     String ruser, String rpwd,
                                     String luser, String lpwd) throws SQLException {
         try (Connection rc = DriverManager.getConnection(remoteUrl, ruser, rpwd);
@@ -91,6 +121,9 @@ public class H2CacheSync {
                 }
                 lc.commit();
                 info("同步完成：" + remoteUrl + "  表数=" + tables.size());
+                int rows = 0;
+                for (TableData td : snapshots.values()) rows += td.rows.size();
+                return rows;
             } catch (SQLException e) {
                 lc.rollback();
                 throw e;
@@ -167,6 +200,47 @@ public class H2CacheSync {
             return name + (precision > 0 ? "(" + precision + "," + scale + ")" : "");
         }
         return name;
+    }
+
+    private static String readText(Path p) {
+        try {
+            return Files.isRegularFile(p) ? new String(Files.readAllBytes(p), StandardCharsets.UTF_8) : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static void writeText(Path p, String text) {
+        try {
+            Files.write(p, text.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            warn("写入 " + p + " 失败: " + e.getMessage());
+        }
+    }
+
+    private static void writeStatus(Path dataDir, boolean ok, String year, int rows, String message) {
+        String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date());
+        String json = "{\"success\":" + ok + ",\"year\":" + year + ",\"rows\":" + rows
+                + ",\"time\":\"" + time + "\",\"message\":\"" + escapeJson(message) + "\"}";
+        writeText(dataDir.resolve("sync_status.json"), json);
+    }
+
+    private static String escapeJson(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
+    }
+
+    private static String jsonString(String text, String key, String def) {
+        if (text == null || text.isEmpty()) return def;
+        Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"([^\"]*)\"").matcher(text);
+        return m.find() ? m.group(1) : def;
+    }
+
+    private static boolean jsonBool(String text, String key, boolean def) {
+        if (text == null || text.isEmpty()) return def;
+        Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*(true|false)",
+                Pattern.CASE_INSENSITIVE).matcher(text);
+        return m.find() ? Boolean.parseBoolean(m.group(1)) : def;
     }
 
     private static TableData readTable(Connection c, String table) throws SQLException {
