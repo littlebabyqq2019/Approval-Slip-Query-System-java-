@@ -1,21 +1,31 @@
 #!/bin/bash
-set -euo pipefail
+set -uo pipefail
 
 B_HOST="${B_HOST:?请设置 B_HOST（B 电脑网卡2 的 IP）}"
 SETTINGS=/app/data/sync_settings.json
 TRIGGER=/app/data/sync_trigger
 
+# 首次运行写入默认设置，避免读取不存在的文件
+if [ ! -f "$SETTINGS" ]; then
+  cat > "$SETTINGS" <<EOF
+{"intervalMinutes":15,"yearMode":"auto","year":$(date +%Y),"autoSwitch":true}
+EOF
+fi
+
+# 用 sed 读取，未匹配时返回 0，避免 pipefail 导致脚本退出
 json_str() {
-  grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$2" 2>/dev/null | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/'
+  [ -f "$2" ] || return 0
+  sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$2" | head -1
 }
 json_int() {
-  grep -o "\"$1\"[[:space:]]*:[[:space:]]*[0-9]\+" "$2" 2>/dev/null | head -1 | grep -o '[0-9]\+$'
+  [ -f "$2" ] || return 0
+  sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$2" | head -1
 }
 
 read_settings() {
   local mode year minutes
   mode="$(json_str yearMode "$SETTINGS")"
-  year="$(json_str year "$SETTINGS")"
+  year="$(json_int year "$SETTINGS")"
   minutes="$(json_int intervalMinutes "$SETTINGS")"
   if [ -z "$minutes" ]; then
     INTERVAL="${SYNC_INTERVAL:-900}"
@@ -41,7 +51,6 @@ sleep 3
 read_settings
 echo "H2 缓存服务已启动：9093，baseDir=/app/data，同步年度=${YEAR}，间隔=${INTERVAL}s"
 
-# 首次立即同步一次
 NEXT_RUN=0
 while true; do
   read_settings
@@ -66,7 +75,6 @@ EOF
     (cd /app && java -cp "/app/h2-1.4.200.jar:/app/sync-classes" H2CacheSync) || true
     NEXT_RUN=$(( $(date +%s) + INTERVAL ))
   fi
-  # 5 秒粒度轮询，使 Web 修改的间隔/年份/立即同步尽快生效
   LEFT=$(( NEXT_RUN - $(date +%s) ))
   if [ "$LEFT" -gt 5 ]; then LEFT=5; fi
   if [ "$LEFT" -lt 1 ]; then LEFT=1; fi
